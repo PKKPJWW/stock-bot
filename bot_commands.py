@@ -4,15 +4,16 @@ import requests
 import yfinance as yf
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
-API_URL = f"https://api.telegram.org/bot{BOT_TOKEN}"
+API_URL = "https://api.telegram.org/bot" + BOT_TOKEN
 
 
 def send_message(chat_id, text):
     if not BOT_TOKEN:
+        print("BOT_TOKEN is missing", flush=True)
         return
     try:
         requests.post(
-            f"{API_URL}/sendMessage",
+            API_URL + "/sendMessage",
             json={
                 "chat_id": chat_id,
                 "text": text,
@@ -21,48 +22,44 @@ def send_message(chat_id, text):
             timeout=15,
         )
     except Exception as e:
-        print(f"sendMessage error: {e}", flush=True)
+        print("sendMessage error:", e, flush=True)
 
 
 def get_price(symbol):
     symbol = symbol.upper().strip()
     if not symbol:
-        return "يرجى كتابة رمز السهم، مثال: /price AAPL"
+        return "اكتب رمز السهم، مثال:\n/price AAPL"
     try:
-        ticker = yf.Ticker(symbol)
-        hist = ticker.history(period="5d")
-        if hist.empty:
-            return f"تعذر العثور على بيانات للسهم <b>{symbol}</b>"
+        hist = yf.Ticker(symbol).history(period="5d")
+        if hist is None or hist.empty:
+            return "تعذر العثور على بيانات للسهم: <b>" + symbol + "</b>"
         close = hist["Close"].dropna()
         if close.empty:
-            return f"لا توجد أسعار إغلاق متاحة لـ <b>{symbol}</b>"
+            return "لا توجد أسعار إغلاق متاحة لـ: <b>" + symbol + "</b>"
 
         last_close = float(close.iloc[-1])
         prev_close = float(close.iloc[-2]) if len(close) >= 2 else last_close
         change = last_close - prev_close
-        pct = (change / prev_close * 100) if prev_close else 0.0
+        pct = (change / prev_close * 100.0) if prev_close else 0.0
         arrow = "🟢" if change >= 0 else "🔴"
         sign = "+" if change >= 0 else ""
 
-        lines = [
-            f"{arrow} <b>{symbol}</b>",
-            f"السعر: <b>{last_close:.2f}</b>",
-            f"التغير: <b>{sign}{change:.2f} ({sign}{pct:.2f}%)</b>",
-        ]
-        return "\n".join(lines)
+        line1 = arrow + " <b>" + symbol + "</b>"
+        line2 = "السعر: <b>{:.2f}</b>".format(last_close)
+        line3 = "التغير: <b>{}{:.2f} ({}{:.2f}%)</b>".format(sign, change, sign, pct)
+        return line1 + "\n" + line2 + "\n" + line3
     except Exception as e:
-        return f"حدث خطأ أثناء جلب سعر {symbol}: {e}"
+        return "حدث خطأ أثناء جلب سعر " + symbol + ": " + str(e)
 
 
 def analyze_stock(symbol):
     symbol = symbol.upper().strip()
     if not symbol:
-        return "يرجى كتابة رمز السهم، مثال: /analyze AAPL"
+        return "اكتب رمز السهم، مثال:\n/analyze AAPL"
     try:
-        ticker = yf.Ticker(symbol)
-        hist = ticker.history(period="3mo")
-        if hist.empty or len(hist) < 20:
-            return f"بيانات غير كافية لتحليل <b>{symbol}</b>"
+        hist = yf.Ticker(symbol).history(period="3mo")
+        if hist is None or hist.empty or len(hist) < 20:
+            return "بيانات غير كافية لتحليل: <b>" + symbol + "</b>"
 
         close = hist["Close"].dropna()
         last_price = float(close.iloc[-1])
@@ -73,40 +70,118 @@ def analyze_stock(symbol):
         trend = "صاعد" if last_price > sma20 else "هابط"
 
         lines = [
-            f"تحليل سريع: <b>{symbol}</b>",
-            f"السعر الحالي: <b>{last_price:.2f}</b>",
-            f"المتوسط (20 يوم): <b>{sma20:.2f}</b>",
-            f"المتوسط (50 يوم): <b>{sma50:.2f}</b>",
-            f"أعلى (3 أشهر): <b>{high_3m:.2f}</b>",
-            f"أدنى (3 أشهر): <b>{low_3m:.2f}</b>",
-            f"الاتجاه قصير المدى: <b>{trend}</b>",
+            "تحليل سريع: <b>" + symbol + "</b>",
+            "السعر الحالي: <b>{:.2f}</b>".format(last_price),
+            "المتوسط (20 يوم): <b>{:.2f}</b>".format(sma20),
+            "المتوسط (50 يوم): <b>{:.2f}</b>".format(sma50),
+            "أعلى (3 أشهر): <b>{:.2f}</b>".format(high_3m),
+            "أدنى (3 أشهر): <b>{:.2f}</b>".format(low_3m),
+            "الاتجاه قصير المدى: <b>" + trend + "</b>",
         ]
         return "\n".join(lines)
     except Exception as e:
-        return f"حدث خطأ أثناء تحليل {symbol}: {e}"
+        return "حدث خطأ أثناء تحليل " + symbol + ": " + str(e)
 
 
 def market_overview():
-    indices = {
-        "تاسي": "^TASI",
-        "إس آند بي 500": "^GSPC",
-        "ناسداك": "^IXIC",
-    }
+    indices = [
+        ("تاسي", "^TASI"),
+        ("إس آند بي 500", "^GSPC"),
+        ("ناسداك", "^IXIC"),
+    ]
     lines = ["<b>نظرة سريعة على السوق</b>"]
-    for name, sym in indices.items():
+    for name, sym in indices:
         try:
             hist = yf.Ticker(sym).history(period="5d")
+            if hist is None or hist.empty:
+                lines.append("• " + name + ": غير متاح")
+                continue
             close = hist["Close"].dropna()
             if len(close) >= 2:
                 curr = float(close.iloc[-1])
                 prev = float(close.iloc[-2])
-                pct = ((curr - prev) / prev) * 100 if prev else 0.0
+                pct = ((curr - prev) / prev) * 100.0 if prev else 0.0
                 icon = "🟢" if pct >= 0 else "🔴"
                 sign = "+" if pct >= 0 else ""
-                lines.append(f"{icon} {name}: <b>{curr:.2f}</b> ({sign}{pct:.2f}%)")
+                row = "{} {}: <b>{:.2f}</b> ({}{:.2f}%)".format(icon, name, curr, sign, pct)
+                lines.append(row)
             elif len(close) == 1:
-                lines.append(f"• {name}: <b>{float(close.iloc[-1]):.2f}</b>")
+                row = "• {}: <b>{:.2f}</b>".format(name, float(close.iloc[-1]))
+                lines.append(row)
             else:
-                lines.append(f"• {name}: غير متاح")
+                lines.append("• " + name + ": غير متاح")
         except Exception:
-            lines.append(f"
+            lines.append("• " + name + ": تعذر الجلب")
+    return "\n".join(lines)
+
+
+def handle_command(chat_id, text):
+    parts = text.strip().split(None, 1)
+    if not parts:
+        return
+    cmd = parts[0].split("@")[0].lower()
+    arg = parts[1].strip() if len(parts) > 1 else ""
+
+    if cmd == "/start" or cmd == "/help":
+        msg = "\n".join([
+            "أهلاً بك في منبه الأسهم:",
+            "• /market — نظرة سريعة على السوق",
+            "• /price AAPL — سعر السهم",
+            "• /analyze AAPL — تحليل سريع",
+            "• /find 1120.SR — بحث/تحقق من رمز",
+        ])
+        send_message(chat_id, msg)
+    elif cmd == "/market":
+        send_message(chat_id, market_overview())
+    elif cmd == "/price":
+        send_message(chat_id, get_price(arg))
+    elif cmd == "/analyze":
+        send_message(chat_id, analyze_stock(arg))
+    elif cmd == "/find":
+        send_message(chat_id, get_price(arg))
+
+
+def poll_updates():
+    if not BOT_TOKEN:
+        print("ERROR: BOT_TOKEN is missing in environment variables.", flush=True)
+        while True:
+            time.sleep(60)
+
+    print("Bot polling started...", flush=True)
+    offset = None
+
+    while True:
+        try:
+            params = {"timeout": 30}
+            if offset is not None:
+                params["offset"] = offset
+
+            res = requests.get(API_URL + "/getUpdates", params=params, timeout=40)
+            data = res.json()
+
+            if not data.get("ok"):
+                print("Telegram API error:", data, flush=True)
+                time.sleep(5)
+                continue
+
+            results = data.get("result", [])
+            for update in results:
+                offset = update["update_id"] + 1
+                msg = update.get("message") or update.get("edited_message")
+                if not msg:
+                    continue
+                chat = msg.get("chat") or {}
+                chat_id = chat.get("id")
+                text = msg.get("text", "")
+                if chat_id is not None and text.startswith("/"):
+                    try:
+                        handle_command(chat_id, text)
+                    except Exception as cmd_err:
+                        print("Command error:", cmd_err, flush=True)
+        except Exception as e:
+            print("Polling error:", e, flush=True)
+            time.sleep(5)
+
+
+if __name__ == "__main__":
+    poll_updates()
