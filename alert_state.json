@@ -3,5 +3,10 @@
     "last_sent_ts": 1797785522.9020195,
     "last_price": 337.76,
     "symbol": "AAPL"
+  },
+  "1120.SR:below:75.0": {
+    "last_sent_ts": 1797786339.6087217,
+    "last_price": 59.75,
+    "symbol": "1120.SR"
   }
 }
