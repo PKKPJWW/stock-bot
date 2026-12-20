@@ -44,11 +44,12 @@ def get_price(symbol):
         arrow = "🟢" if change >= 0 else "🔴"
         sign = "+" if change >= 0 else ""
 
-        return (
-            f"{arrow} <b>{symbol}</b>\n"
-            f"السعر: <b>{last_close:.2f}</b>\n"
-            f"التغير: <b>{sign}{change:.2f} ({sign}{pct:.2f}%)</b>"
-        )
+        lines = [
+            f"{arrow} <b>{symbol}</b>",
+            f"السعر: <b>{last_close:.2f}</b>",
+            f"التغير: <b>{sign}{change:.2f} ({sign}{pct:.2f}%)</b>",
+        ]
+        return "\n".join(lines)
     except Exception as e:
         return f"حدث خطأ أثناء جلب سعر {symbol}: {e}"
 
@@ -71,11 +72,41 @@ def analyze_stock(symbol):
         low_3m = float(close.min())
         trend = "صاعد" if last_price > sma20 else "هابط"
 
-        return (
-            f"تحليل سريع: <b>{symbol}</b>\n"
-            f"السعر الحالي: <b>{last_price:.2f}</b>\n"
-            f"المتوسط (20 يوم): <b>{sma20:.2f}</b>\n"
-            f"المتوسط (50 يوم): <b>{sma50:.2f}</b>\n"
-            f"أعلى (3 أشهر): <b>{high_3m:.2f}</b>\n"
-            f"أدنى (3 أشهر): <b>{low_3m:.2f}</b>\n"
-            f"الاتجاه قصير المدى: <b>{trend}</b>"
+        lines = [
+            f"تحليل سريع: <b>{symbol}</b>",
+            f"السعر الحالي: <b>{last_price:.2f}</b>",
+            f"المتوسط (20 يوم): <b>{sma20:.2f}</b>",
+            f"المتوسط (50 يوم): <b>{sma50:.2f}</b>",
+            f"أعلى (3 أشهر): <b>{high_3m:.2f}</b>",
+            f"أدنى (3 أشهر): <b>{low_3m:.2f}</b>",
+            f"الاتجاه قصير المدى: <b>{trend}</b>",
+        ]
+        return "\n".join(lines)
+    except Exception as e:
+        return f"حدث خطأ أثناء تحليل {symbol}: {e}"
+
+
+def market_overview():
+    indices = {
+        "تاسي": "^TASI",
+        "إس آند بي 500": "^GSPC",
+        "ناسداك": "^IXIC",
+    }
+    lines = ["<b>نظرة سريعة على السوق</b>"]
+    for name, sym in indices.items():
+        try:
+            hist = yf.Ticker(sym).history(period="5d")
+            close = hist["Close"].dropna()
+            if len(close) >= 2:
+                curr = float(close.iloc[-1])
+                prev = float(close.iloc[-2])
+                pct = ((curr - prev) / prev) * 100 if prev else 0.0
+                icon = "🟢" if pct >= 0 else "🔴"
+                sign = "+" if pct >= 0 else ""
+                lines.append(f"{icon} {name}: <b>{curr:.2f}</b> ({sign}{pct:.2f}%)")
+            elif len(close) == 1:
+                lines.append(f"• {name}: <b>{float(close.iloc[-1]):.2f}</b>")
+            else:
+                lines.append(f"• {name}: غير متاح")
+        except Exception:
+            lines.append(f"
