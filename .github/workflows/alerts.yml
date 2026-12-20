@@ -15,6 +15,6 @@ jobs:
       - run: pip install yfinance requests
       - name: Run stock bot
         env:
-          BOT_TOKEN: "9010073117:AAHfiddNu05BgkqvsZqRi_2cn5F8erJkQZo"
+          BOT_TOKEN: "9010073117:AAGQ-l5y_IkZc6HJZOzq7XAJJ0Gpd8rL6yg"
           CHAT_ID: "8813599060"
         run: python bot_watch.py
