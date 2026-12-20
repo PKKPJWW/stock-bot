@@ -13,7 +13,8 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install yfinance requests
-      - env:
-          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
-          CHAT_ID: ${{ secrets.CHAT_ID }}
+      - name: Run stock bot
+        env:
+          BOT_TOKEN: "9010073117:AAHfiddNu05BgkqvsZqRi_2cn5F8erJkQZo"
+          CHAT_ID: "8813599060"
         run: python bot_watch.py
