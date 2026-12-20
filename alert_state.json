@@ -1,3 +1,7 @@
 {
-  "AAPL": 1797785522.9020195
+  "AAPL:below:260.0": {
+    "last_sent_ts": 1797785522.9020195,
+    "last_price": 337.76,
+    "symbol": "AAPL"
+  }
 }
