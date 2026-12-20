@@ -1,18 +1,57 @@
+import json
 import os
+import time
 import requests
 import yfinance as yf
 
 BOT_TOKEN = os.environ["BOT_TOKEN"]
 CHAT_ID = os.environ["CHAT_ID"]
 
-# اجعلها False بعد ما تتأكد من وصول رسالة الاختبار
-SEND_TEST_MSG = True
+SEND_TEST_MSG = False
+COOLDOWN_HOURS = 12
+STATE_FILE = "alert_state.json"
+
+STOCK_LOOKUP = {
+    "أرامكو": "2222.SR",
+    "الراجحي": "1120.SR",
+    "سابك": "2010.SR",
+    "الأهلي": "1180.SR",
+    "STC": "7010.SR",
+    "آبل": "AAPL",
+    "مايكروسوفت": "MSFT",
+    "نفيديا": "NVDA",
+    "تسلا": "TSLA",
+}
 
 WATCHLIST = [
     {"name": "أرامكو", "symbol": "2222.SR", "target": 30.0},
     {"name": "الراجحي", "symbol": "1120.SR", "target": 95.0},
     {"name": "آبل", "symbol": "AAPL", "target": 260.0},
 ]
+
+
+def resolve_symbol(item: dict) -> str:
+    if item.get("symbol"):
+        return item["symbol"]
+    return STOCK_LOOKUP.get(item["name"], item["name"])
+
+
+def load_state() -> dict:
+    if os.path.exists(STATE_FILE):
+        try:
+            with open(STATE_FILE, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            return {}
+    return {}
+
+
+def save_state(state: dict):
+    try:
+        with open(STATE_FILE, "w", encoding="utf-8") as f:
+            json.dump(state, f, ensure_ascii=False, indent=2)
+    except Exception as e:
+        print("STATE_SAVE_ERR:", e)
 
 
 def send_tg(msg: str) -> bool:
@@ -30,7 +69,7 @@ def send_tg(msg: str) -> bool:
         return False
 
 
-def compute_rsi(close_series, period: int = 14):
+def compute_rsi(close_series, period: int = 14) -> float:
     delta = close_series.diff()
     gain = delta.clip(lower=0).rolling(period).mean()
     loss = (-delta.clip(upper=0)).rolling(period).mean()
@@ -39,9 +78,9 @@ def compute_rsi(close_series, period: int = 14):
     return float(rsi.iloc[-1])
 
 
-def check_stock(item: dict):
+def check_stock(item: dict, state: dict):
     name = item["name"]
-    symbol = item["symbol"]
+    symbol = resolve_symbol(item)
     target = float(item["target"])
 
     try:
@@ -55,14 +94,24 @@ def check_stock(item: dict):
         rsi = compute_rsi(close)
         print(f"CHECK {symbol} ({name}): price={last_price:.2f}, target={target:.2f}, rsi={rsi:.1f}")
 
-        if last_price >= target or rsi <= 30 or rsi >= 70:
-            msg = (
-                f"تنبيه سهم: {name} ({symbol})\n"
-                f"السعر الحالي: {last_price:.2f}\n"
-                f"الهدف: {target:.2f}\n"
-                f"RSI(14): {rsi:.1f}"
-            )
-            send_tg(msg)
+        triggered = last_price >= target or rsi <= 30 or rsi >= 70
+        if not triggered:
+            return
+
+        now = time.time()
+        last_sent = float(state.get(symbol, 0))
+        if (now - last_sent) < COOLDOWN_HOURS * 3600:
+            print(f"COOLDOWN {symbol}: skipped duplicate alert")
+            return
+
+        msg = (
+            f"تنبيه سهم: {name} ({symbol})\n"
+            f"السعر الحالي: {last_price:.2f}\n"
+            f"الهدف: {target:.2f}\n"
+            f"RSI(14): {rsi:.1f}"
+        )
+        if send_tg(msg):
+            state[symbol] = now
     except Exception as e:
         print(f"ERR {symbol}: {e}")
 
@@ -71,8 +120,10 @@ def main():
     if SEND_TEST_MSG:
         send_tg("✅ اختبار منبه الأسهم من GitHub Actions — الاتصال شغال.")
 
+    state = load_state()
     for item in WATCHLIST:
-        check_stock(item)
+        check_stock(item, state)
+    save_state(state)
 
 
 if __name__ == "__main__":
