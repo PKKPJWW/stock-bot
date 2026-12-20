@@ -1,130 +1,74 @@
-import json
-import os
-import time
-import requests
-import yfinance as yf
+import json, os, time, requests, yfinance as yf
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
-BOT_TOKEN = os.environ["BOT_TOKEN"]
-CHAT_ID = os.environ["CHAT_ID"]
+BOT_TOKEN, CHAT_ID = os.environ["BOT_TOKEN"], os.environ["CHAT_ID"]
+SEND_TEST_MSG, COOLDOWN_HOURS, STATE_FILE = False, 12, "alert_state.json"
 
-SEND_TEST_MSG = False
-COOLDOWN_HOURS = 12
-STATE_FILE = "alert_state.json"
-
-STOCK_LOOKUP = {
-    "أرامكو": "2222.SR",
-    "الراجحي": "1120.SR",
-    "سابك": "2010.SR",
-    "الأهلي": "1180.SR",
-    "STC": "7010.SR",
-    "آبل": "AAPL",
-    "مايكروسوفت": "MSFT",
-    "نفيديا": "NVDA",
-    "تسلا": "TSLA",
-}
+STOCK_LOOKUP = {"أرامكو": "2222.SR", "aramco": "2222.SR", "الراجحي": "1120.SR", "سابك": "2010.SR", "الأهلي": "1180.SR", "stc": "7010.SR", "الاتصالات": "7010.SR", "آبل": "AAPL", "ابل": "AAPL", "apple": "AAPL", "مايكروسوفت": "MSFT", "microsoft": "MSFT", "نفيديا": "NVDA", "nvidia": "NVDA", "تسلا": "TSLA", "tesla": "TSLA"}
 
 WATCHLIST = [
-    {"name": "أرامكو", "symbol": "2222.SR", "target": 30.0},
-    {"name": "الراجحي", "symbol": "1120.SR", "target": 95.0},
-    {"name": "آبل", "symbol": "AAPL", "target": 260.0},
+    {"name": "أرامكو", "symbol": "2222.SR", "target": 25.0, "direction": "below"},
+    {"name": "الراجحي", "symbol": "1120.SR", "target": 75.0, "direction": "below"},
+    {"name": "آبل", "symbol": "AAPL", "target": 260.0, "direction": "below"},
 ]
 
-
-def resolve_symbol(item: dict) -> str:
-    if item.get("symbol"):
-        return item["symbol"]
-    return STOCK_LOOKUP.get(item["name"], item["name"])
-
-
-def load_state() -> dict:
-    if os.path.exists(STATE_FILE):
-        try:
-            with open(STATE_FILE, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except Exception:
-            return {}
-    return {}
-
-
-def save_state(state: dict):
+def load_state():
+    if not os.path.exists(STATE_FILE): return {}
     try:
-        with open(STATE_FILE, "w", encoding="utf-8") as f:
-            json.dump(state, f, ensure_ascii=False, indent=2)
-    except Exception as e:
-        print("STATE_SAVE_ERR:", e)
+        with open(STATE_FILE, "r", encoding="utf-8") as f:
+            d = json.load(f)
+            return d if isinstance(d, dict) else {}
+    except Exception: return {}
 
+def save_state(state):
+    with open(STATE_FILE, "w", encoding="utf-8") as f:
+        json.dump(state, f, ensure_ascii=False, indent=2)
 
-def send_tg(msg: str) -> bool:
-    url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
-    try:
-        r = requests.post(
-            url,
-            json={"chat_id": CHAT_ID, "text": msg},
-            timeout=15,
-        )
-        print("TG_STATUS:", r.status_code, r.text)
-        return r.status_code == 200
-    except Exception as e:
-        print("TG_ERROR:", e)
-        return False
+def resolve_symbol(item):
+    if item.get("symbol"): return str(item["symbol"]).strip().upper()
+    k = str(item.get("name", "")).strip().lower()
+    return STOCK_LOOKUP.get(k, k.upper())
 
+def market_status_line():
+    r_now, n_now = datetime.now(ZoneInfo("Asia/Riyadh")), datetime.now(ZoneInfo("America/New_York"))
+    sa = r_now.weekday() in (0, 1, 2, 3, 6) and (10, 0) <= (r_now.hour, r_now.minute) <= (15, 0)
+    us = n_now.weekday() in (0, 1, 2, 3, 4) and (9, 30) <= (n_now.hour, n_now.minute) <= (16, 0)
+    return f"السوق السعودي: {'مفتوح' if sa else 'مغلق'} | الأمريكي: {'مفتوح' if us else 'مغلق'}"
 
-def compute_rsi(close_series, period: int = 14) -> float:
-    delta = close_series.diff()
-    gain = delta.clip(lower=0).rolling(period).mean()
-    loss = (-delta.clip(upper=0)).rolling(period).mean()
-    rs = gain / loss.replace(0, 1e-9)
-    rsi = 100 - (100 / (1 + rs))
-    return float(rsi.iloc[-1])
+def compute_rsi(close, period=14):
+    d = close.diff()
+    g = d.clip(lower=0).rolling(period).mean()
+    l = (-d.clip(upper=0)).rolling(period).mean()
+    rsi = 100 - (100 / (1 + (g / l.replace(0, 1e-9))))
+    return float(rsi.iloc[-1]) if not rsi.empty else 50.0
 
+def send_telegram(text):
+    requests.post(f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage", json={"chat_id": CHAT_ID, "text": text}, timeout=15).raise_for_status()
 
-def check_stock(item: dict, state: dict):
-    name = item["name"]
-    symbol = resolve_symbol(item)
-    target = float(item["target"])
-
-    try:
-        df = yf.download(symbol, period="1mo", interval="1d", progress=False)
-        if df is None or df.empty or len(df) < 15:
-            print(f"SKIP {symbol}: insufficient data")
-            return
-
-        close = df["Close"].squeeze()
-        last_price = float(close.iloc[-1])
-        rsi = compute_rsi(close)
-        print(f"CHECK {symbol} ({name}): price={last_price:.2f}, target={target:.2f}, rsi={rsi:.1f}")
-
-        triggered = last_price >= target or rsi <= 30 or rsi >= 70
-        if not triggered:
-            return
-
-        now = time.time()
-        last_sent = float(state.get(symbol, 0))
-        if (now - last_sent) < COOLDOWN_HOURS * 3600:
-            print(f"COOLDOWN {symbol}: skipped duplicate alert")
-            return
-
-        msg = (
-            f"تنبيه سهم: {name} ({symbol})\n"
-            f"السعر الحالي: {last_price:.2f}\n"
-            f"الهدف: {target:.2f}\n"
-            f"RSI(14): {rsi:.1f}"
-        )
-        if send_tg(msg):
-            state[symbol] = now
-    except Exception as e:
-        print(f"ERR {symbol}: {e}")
-
+def should_send(state, key, price, cooldown_sec):
+    e = state.get(key)
+    if not e: return True
+    elapsed = time.time() - float(e.get("last_sent_ts", 0))
+    lp = e.get("last_price")
+    moved = isinstance(lp, (int, float)) and lp > 0 and abs(price - lp) / lp >= 0.015
+    return elapsed >= cooldown_sec or moved
 
 def main():
-    if SEND_TEST_MSG:
-        send_tg("✅ اختبار منبه الأسهم من GitHub Actions — الاتصال شغال.")
-
-    state = load_state()
+    state, cooldown_sec = load_state(), COOLDOWN_HOURS * 3600
+    if SEND_TEST_MSG: send_telegram(f"اختبار منبه الأسهم شغال.\n{market_status_line()}")
     for item in WATCHLIST:
-        check_stock(item, state)
+        sym, name, target, direction = resolve_symbol(item), item.get("name", ""), float(item["target"]), item.get("direction", "below")
+        hist = yf.Ticker(sym).history(period="1mo")
+        if hist.empty: continue
+        close = hist["Close"].dropna()
+        if close.empty: continue
+        price, rsi = float(close.iloc[-1]), compute_rsi(close)
+        if not ((price <= target) if direction == "below" else (price >= target)): continue
+        key = f"{sym}:{direction}:{target}"
+        if not should_send(state, key, price, cooldown_sec): continue
+        send_telegram(f"تنبيه سهم: {name or sym} ({sym})\nالسعر الحالي: {price:.2f}\nالهدف: {target:.2f}\nRSI(14): {rsi:.1f}\n{market_status_line()}")
+        state[key] = {"last_sent_ts": time.time(), "last_price": round(price, 4), "symbol": sym}
     save_state(state)
 
-
-if __name__ == "__main__":
-    main()
+if __name__ == "__main__": main()
