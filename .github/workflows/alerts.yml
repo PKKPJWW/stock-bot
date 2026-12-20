@@ -4,6 +4,9 @@ on:
     - cron: "*/15 * * * *"
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -15,6 +18,14 @@ jobs:
       - run: pip install yfinance requests
       - name: Run stock bot
         env:
-          BOT_TOKEN: "9010073117:AAGQ-l5y_IkZc6HJZOzq7XAJJ0Gpd8rL6yg"
-          CHAT_ID: "8813599060"
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.CHAT_ID }}
         run: python bot_watch.py
+      - name: Save alert state
+        run: |
+          if [ -f alert_state.json ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add alert_state.json
+            git diff --cached --quiet || (git commit -m "Update alert state" && git pull --rebase && git push)
+          fi
